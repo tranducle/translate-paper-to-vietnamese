@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.pyc
+
+# Translation work dirs and outputs (never commit papers)
+*.pdf
+work/
+*-vi/
+verify-renders/
+*.muse-github-snapshot-sync.json
+*.muse-github-snapshot-sync.json.tmp-*
