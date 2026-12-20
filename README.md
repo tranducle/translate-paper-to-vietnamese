@@ -54,9 +54,11 @@ This repository itself is MIT-licensed (see `LICENSE`).
    completeness, `review_html.py` renders a side-by-side review page,
    then rosettex `check` (placeholders, glossary terms, numbers) has the
    authoritative verdict.
-5. **Humanizer pass** after the first check passes, before building:
-   append-only corrections, placeholders and glossary terms untouchable,
-   no new facts.
+5. **Humanizer pass** (Humanizer 5.0.2, embedded finished-only mode)
+   after the first check passes, before building: append-only
+   corrections, placeholders, glossary terms, quotations, titles, and
+   conclusions untouchable, no new facts. Show-edits/review-only output
+   only on explicit request.
 6. **Final check, then build** the translated PDF with rosettex.
 7. **Mandatory verify-after-build.** A passing check/build is *not*
    proof of a complete translation. Run `verify_pdf.py` and
@@ -200,6 +202,9 @@ Learned on real papers; assume these are present on the PDF route:
 
 ## Changelog
 
+- **v1.2 (2026-12-20)** — Humanizer updated to 5.0.2: embedded
+  finished-only pass by default, explicit show-edits/review-only modes
+  only on request, stronger quotation/title/conclusion protection.
 - **v1.1 (2026-12-20)** — layout-first pre-flight inspection, glossary
   seeding, translation memory, segment validation, and side-by-side
   review page (ideas inspired by dung1311/AI-Book-Translator, credited

@@ -4,8 +4,9 @@ description: Translate a scientific paper (TeX source, arXiv ID/link, DOI, URL, 
 license: MIT
 metadata:
   rosettex-version: "1.0.10"
+  humanizer-version: "5.0.2"
   built: "2026-12-17"
-  version: "1.1"
+  version: "1.2"
   updated: "2026-12-20"
 ---
 
@@ -20,7 +21,10 @@ translation/layout engine, plus
 [humanizer](https://github.com/blader/humanizer) (MIT) for the
 naturalness pass. It is a workflow layer over them, not a replacement.
 
-Version 1.1 (2026-12-20) adds layout-first pre-flight inspection,
+Version 1.2 (2026-12-20) updates the humanizer pass to Humanizer 5.0.2:
+embedded finished-only output by default, explicit show-edits/review-only
+modes only on request, and stronger protection for quotations, titles,
+conclusions, placeholders, and glossary terms. Version 1.1 adds layout-first pre-flight inspection,
 glossary seeding, translation memory, segment validation, and a static
 side-by-side review page. Those five ideas were inspired by
 [dung1311/AI-Book-Translator](https://github.com/dung1311/AI-Book-Translator)
@@ -103,8 +107,11 @@ Scripts in this skill (`scripts/`, Python + PyMuPDF, already installed):
    python3 scripts/review_html.py <work>   # -> <work>/review.html
    ```
 6. **Humanizer pass** (after first check passes, before build): per
-   ROSETTEX-ADAPTATION.md. Append-only corrections; placeholders and
-   glossary terms untouchable; no new facts; one line per segment.
+   ROSETTEX-ADAPTATION.md, using Humanizer 5.0.2 in embedded
+   finished-only mode. Append-only corrections; placeholders, glossary
+   terms, quotations, titles, and conclusions untouchable; no new facts;
+   one line per segment. Show-edits or review-only output only when Le
+   explicitly asks for it, and never inside translation segment files.
    Note carried translations: after a build the draft lives in
    `out/00-carried.txt`, corrections still append to `out/NN.txt`.
 7. **Final check.** `rosettex check <work>` again; fix by appending lines.
