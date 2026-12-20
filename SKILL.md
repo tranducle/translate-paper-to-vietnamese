@@ -5,6 +5,8 @@ license: MIT
 metadata:
   rosettex-version: "1.0.10"
   built: "2026-12-17"
+  version: "1.1"
+  updated: "2026-12-20"
 ---
 
 # paper-translation — translate a paper, keep the layout (rosettex + improvement layer)
@@ -17,6 +19,16 @@ This skill is built on, and references throughout,
 translation/layout engine, plus
 [humanizer](https://github.com/blader/humanizer) (MIT) for the
 naturalness pass. It is a workflow layer over them, not a replacement.
+
+Version 1.1 (2026-12-20) adds layout-first pre-flight inspection,
+glossary seeding, translation memory, segment validation, and a static
+side-by-side review page. Those five ideas were inspired by
+[dung1311/AI-Book-Translator](https://github.com/dung1311/AI-Book-Translator)
+(layout-first extraction, glossary preparation, translation memory/cache,
+reply validation, side-by-side review). That repository has no root
+LICENSE, so only the ideas were adopted: every script here is original
+code, and the system stays light and free (Python + PyMuPDF, no Docker,
+no GPU, no paid API).
 
 This skill wraps two installed skills; read them, do not duplicate them
 (paths below are this machine's layout; adjust on a fresh clone):
@@ -38,6 +50,11 @@ Scripts in this skill (`scripts/`, Python + PyMuPDF, already installed):
 
 | Script | Job |
 |---|---|
+| `inspect_pdf.py` | layout-first pre-flight (heuristics): text-layer quality, scanned-page guess, column estimate, table-like regions, small-type fraction, equation density, header/footer candidates, routing advice |
+| `glossary_seed.py` | draft glossary candidates (acronym definitions, quoted/hyphenated/capitalised terms) ranked by frequency — curate before copying into `terms.md` |
+| `translation_memory.py` | JSONL translation memory: `add` from a finished work dir, exact/fuzzy `lookup` for new segments, `stats`; placeholder-mismatch warnings on reuse |
+| `validate_segments.py` | pre-check before `rosettex check`: missing/empty, placeholder and number mismatch, unknown ids, per-segment report |
+| `review_html.py` | static side-by-side review page (original \| translation) with flags and all/flagged/missing filters, no external assets |
 | `verify_pdf.py` | verify-after-build: page count vs original, heuristic leftover-English sentences, heuristic truncated segments from `read/*.md`, `report.json` kept-block summary, page PNGs + contact sheet |
 | `font_audit.py` | whole-document font/size audit; dominant body font/size; shrunken-overlay candidates; family mismatch vs original |
 | `patch_pdf.py` | direct PDF patch from a JSON spec: true redaction + re-typeset at the SAME size; fails loudly on overflow, never shrinks |
@@ -45,7 +62,14 @@ Scripts in this skill (`scripts/`, Python + PyMuPDF, already installed):
 
 ## Workflow
 
-1. **Intake.** Get the source; target language defaults to Vietnamese
+1. **Intake + inspect first.** For a PDF source, run the layout-first
+   pre-flight before anything else and heed its routing advice (scanned
+   pages, two-column scramble risk, equation-dense and table pages,
+   sub-7pt regions):
+   ```
+   python3 scripts/inspect_pdf.py <paper.pdf> --json-out <work>/inspect.json
+   ```
+   Get the source; target language defaults to Vietnamese
    (English -> Vietnamese) unless the user names another. Prefer the **TeX route**
    whenever source is available (arXiv ID/link, DOI, URL, folder, archive):
    layout and completeness are far better. **PDF route** only for a
@@ -53,13 +77,31 @@ Scripts in this skill (`scripts/`, Python + PyMuPDF, already installed):
    writing direction LTR↔RTL). Say which route and why before starting.
 2. **Fetch + prepare** per rosettex skill (`fetch`, `prepare --lang <code>`,
    `--pages` if Le wants only some pages). Follow `next_argv`.
-3. **Glossary first.** Fill `terms.md`: `field:` from title + abstract,
-   key Terms, Expressions; clear/replace seed rows that do not fit the field.
-4. **Translate sheets.** Append `sNNNN <translation>` lines to `out/NN.txt`
+3. **Glossary first, seeded then curated.** Generate candidates, curate
+   them yourself, and only then fill `terms.md` (`field:` from title +
+   abstract, key Terms, Expressions; clear/replace seed rows that do not
+   fit the field). Never copy the seed wholesale: `rosettex check`
+   enforces every row everywhere.
+   ```
+   python3 scripts/glossary_seed.py <work> -o <work>/terms-seed.md
+   ```
+4. **Translation-memory lookup, then translate sheets.** Reuse exact
+   hits; adapt fuzzy hits (watch placeholder-mismatch warnings, never
+   paste blindly). Then append `sNNNN <translation>` lines to `out/NN.txt`
    (parallel subagents per sheet when ≥2 sheets; main agent owns terms.md).
    Placeholder, number, and damaged-segment rules from the rosettex skill
    and humanizer adaptation apply in full.
-5. **First check.** `rosettex check <work>` until ok.
+   ```
+   python3 scripts/translation_memory.py lookup --work <work>
+   ```
+5. **Validate, review, first check.** Pre-check completeness, generate
+   the side-by-side review page and read the flagged rows, then
+   `rosettex check <work>` until ok (its verdict is authoritative; the
+   pre-check just gives a clearer per-segment report first).
+   ```
+   python3 scripts/validate_segments.py <work>
+   python3 scripts/review_html.py <work>   # -> <work>/review.html
+   ```
 6. **Humanizer pass** (after first check passes, before build): per
    ROSETTEX-ADAPTATION.md. Append-only corrections; placeholders and
    glossary terms untouchable; no new facts; one line per segment.
@@ -94,10 +136,16 @@ Scripts in this skill (`scripts/`, Python + PyMuPDF, already installed):
     python3 scripts/patch_pdf.py <built.pdf> spec.json -o <built>.v2.pdf
     ```
     Re-run verify + font audit on the patched file; repeat until clean.
-11. **Delivery.** Deliver under a new filename each revision (cached copies
-    bite). Tell Le: where the PDF is, route used, what was patched, any
-    region left unfixable, and that `<work>` keeps `out/*.txt` + `terms.md`
-    for later fixes/rebuilds. Never delete `<work>` unasked.
+11. **Delivery + translation memory.** Deliver under a new filename each
+    revision (cached copies bite). Regenerate `review.html` if segments
+    changed after step 5. Add the finished pairs to the translation
+    memory so revisions and related papers reuse them:
+    ```
+    python3 scripts/translation_memory.py add --work <work>
+    ```
+    Tell Le: where the PDF is, route used, what was patched, any region
+    left unfixable, and that `<work>` keeps `out/*.txt` + `terms.md` for
+    later fixes/rebuilds. Never delete `<work>` unasked.
 
 ## Known flaws (learned 2026-12-09 on real papers; assume present)
 

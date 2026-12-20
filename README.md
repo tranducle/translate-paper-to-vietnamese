@@ -5,7 +5,7 @@ direction; other target languages work on request) while keeping the
 original layout — equations, figures, tables, and page structure stay
 where they were.
 
-This repository is an agent skill plus four small Python scripts. It is a
+This repository is an agent skill plus nine small Python scripts. It is a
 **workflow layer built on top of [rosettex](https://github.com/20235106-huynk/rosettex)**,
 not a replacement for it: rosettex is the translation/layout engine, and
 this layer adds the steps that real papers turned out to need — a
@@ -24,20 +24,36 @@ the engine drops or garbles.
 - **[humanizer](https://github.com/blader/humanizer)** (MIT) — the
   naturalness pass that removes signs of AI-generated writing from the
   draft translation, adapted here for Vietnamese academic prose.
+- **[dung1311/AI-Book-Translator](https://github.com/dung1311/AI-Book-Translator)**
+  — credited inspiration for the v1.1 additions (layout-first document
+  inspection, glossary preparation, translation memory/cache, reply
+  validation, side-by-side review). That repository has no root LICENSE,
+  so only the ideas were adopted; all code here is original, and this
+  system deliberately stays light (no Docker/Temporal/Kafka, no GPU, no
+  paid API) where that one is a full book-translation platform.
 
 This repository itself is MIT-licensed (see `LICENSE`).
 
 ## How it works
 
-1. **Intake.** TeX source is preferred whenever available (arXiv ID/link,
+1. **Intake + inspect.** For a PDF, `inspect_pdf.py` runs a layout-first
+   pre-flight (text-layer quality, scanned-page guess, columns,
+   table-like and equation-dense pages, small type) and prints routing
+   advice. TeX source is preferred whenever available (arXiv ID/link,
    DOI, URL, folder, archive): layout and completeness are far better.
    The PDF route works on born-digital PDFs with a real text layer (no
    scanned OCR; writing direction cannot change LTR↔RTL).
 2. **Fetch + prepare** with rosettex, which splits the paper into
    numbered segments and a glossary file (`terms.md`).
-3. **Glossary first**, then translate segment by segment (an AI agent
-   does the translating; no paid API is involved).
-4. **Check** with rosettex (placeholders, glossary terms, numbers).
+3. **Glossary first**: `glossary_seed.py` drafts candidates, the agent
+   curates them into `terms.md`, then translates segment by segment (an
+   AI agent does the translating; no paid API is involved).
+   `translation_memory.py lookup` reuses exact/fuzzy pairs from earlier
+   papers first.
+4. **Validate + review + check**: `validate_segments.py` pre-checks
+   completeness, `review_html.py` renders a side-by-side review page,
+   then rosettex `check` (placeholders, glossary terms, numbers) has the
+   authoritative verdict.
 5. **Humanizer pass** after the first check passes, before building:
    append-only corrections, placeholders and glossary terms untouchable,
    no new facts.
@@ -49,7 +65,8 @@ This repository itself is MIT-licensed (see `LICENSE`).
    direct PDF patch (`patch_pdf.py`): true redaction of the damaged
    region, re-typeset at the *same* font size. If the text does not
    fit, shorten the translation — never shrink the font.
-9. **Delivery** under a new filename each revision.
+9. **Delivery** under a new filename each revision, then
+   `translation_memory.py add` stores the finished pairs for reuse.
 
 The full workflow, known flaws, and hard rules are in
 [`SKILL.md`](SKILL.md), written for an AI agent to follow.
@@ -88,6 +105,16 @@ explicitly for another target language if you want one.
 
 ```bash
 S=./scripts
+# Layout-first pre-flight on the source PDF (heuristics + routing advice)
+python3 $S/inspect_pdf.py paper.pdf
+# Draft glossary candidates (curate before copying into terms.md)
+python3 $S/glossary_seed.py <work> -o <work>/terms-seed.md
+# Translation memory: reuse candidates, then store finished pairs
+python3 $S/translation_memory.py lookup --work <work>
+python3 $S/translation_memory.py add --work <work>
+# Pre-check segments and render the side-by-side review page
+python3 $S/validate_segments.py <work>
+python3 $S/review_html.py <work>
 # Verify a built translation against the original; renders pages for reading
 python3 $S/verify_pdf.py built.vi.pdf --original orig.pdf --work <work> \
     --render-dir <work>/verify-renders --json-out <work>/verify-report.json
@@ -101,10 +128,15 @@ python3 $S/merge_overlay.py <work>/pdf/stripped.pdf <work>/pdf/overlay.pdf \
     -o merged.pdf
 ```
 
-## The four scripts
+## The nine scripts
 
 | Script | Job |
 |---|---|
+| `scripts/inspect_pdf.py` | Layout-first pre-flight (PyMuPDF heuristics, no layout model/OCR): text-layer quality, scanned-page guess, column estimate, table-like regions, small-type fraction, equation density, header/footer candidates, routing advice. |
+| `scripts/glossary_seed.py` | Draft glossary candidates from a PDF or work dir (acronym definitions, quoted/hyphenated/capitalised terms), ranked by frequency. Curate before use — never auto-enforced. |
+| `scripts/translation_memory.py` | JSONL translation memory (`~/workspace/paper-translation-tm/tm.jsonl` by default): `add` from a finished work dir, exact/fuzzy `lookup`, `stats`; placeholder-mismatch warnings on reuse. |
+| `scripts/validate_segments.py` | Pre-check before `rosettex check`: missing/empty segments, placeholder and number mismatches, unknown ids. Rosettex check stays authoritative (it also enforces glossary terms). |
+| `scripts/review_html.py` | Static side-by-side review page (original \| translation) with flags (missing, mismatches, length outliers, leftover-English heuristic) and all/flagged/missing filters. One self-contained HTML file. |
 | `scripts/verify_pdf.py` | Verify-after-build: page count vs original, heuristic leftover-English sentences, heuristic truncated segments, rosettex `report.json` kept-block summary, page PNGs + contact sheet. Exit 1 = review flags. |
 | `scripts/font_audit.py` | Whole-document font/size audit: dominant body font/size, shrunken-overlay candidates, family mismatch vs the original. |
 | `scripts/patch_pdf.py` | Direct PDF patch from a JSON spec: true redaction + re-typeset at the same size; fails loudly on overflow (exit 3, writes nothing), never shrinks. Markup: `*italic*`, `**bold**`, `***bold-italic***`, `_{sub}`, `^{sup}`, `~{small caps}~`. |
@@ -162,6 +194,17 @@ Learned on real papers; assume these are present on the PDF route:
 ## Repository layout
 
 - `SKILL.md` — the full agent workflow, known flaws, hard rules
-- `scripts/` — the four scripts above
+- `scripts/` — the nine scripts above
 - `examples/patch-spec.example.json` — annotated patch spec example
 - `LICENSE` — MIT
+
+## Changelog
+
+- **v1.1 (2026-12-20)** — layout-first pre-flight inspection, glossary
+  seeding, translation memory, segment validation, and side-by-side
+  review page (ideas inspired by dung1311/AI-Book-Translator, credited
+  above; all code original). Workflow updated to inspect first, seed
+  then curate the glossary, look up the TM before translating, validate
+  and review before check/build, and store pairs after delivery.
+- **v1.0 (2026-12-17)** — initial release: rosettex + humanizer workflow
+  with verify-after-build, font audit, PDF patch repair, overlay merge.
